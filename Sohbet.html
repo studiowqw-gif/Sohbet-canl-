@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Sohbet</title>
+<meta name="claude:search" content="Herkese açık tek odalı canlı sohbet sayfası. Kişi takma ad seçer, mesaj yazar ve mesajlar sayfayı açan herkesin ekranında anında görünür. Sade, WhatsApp benzeri bir görünümü vardır.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#efeae2; --panel:#ffffff; --text:#111b21; --muted:#667781;
+  --mine:#d9fdd3; --other:#ffffff; --accent:#00a884; --border:#d1d7db; --head:#008069;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b141a; --panel:#202c33; --text:#e9edef; --muted:#8696a0;
+    --mine:#005c4b; --other:#202c33; --accent:#00a884; --border:#2a3942; --head:#202c33;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b141a; --panel:#202c33; --text:#e9edef; --muted:#8696a0;
+  --mine:#005c4b; --other:#202c33; --accent:#00a884; --border:#2a3942; --head:#202c33;
+  color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+*{box-sizing:border-box}
+body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px}
+.app{display:flex;flex-direction:column;height:100%;max-width:720px;margin:0 auto;background:var(--bg)}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;background:var(--head);color:#fff}
+header h1{font-size:18px;margin:0;font-weight:600}
+header button{background:transparent;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:16px;padding:4px 12px;font-size:13px;cursor:pointer}
+#list{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:82%;padding:7px 10px;border-radius:10px;background:var(--other);box-shadow:0 1px 1px rgba(0,0,0,.12);align-self:flex-start;word-wrap:break-word;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--mine)}
+.msg .n{font-size:12.5px;font-weight:600;color:var(--accent);margin-bottom:2px}
+.msg .t{white-space:pre-wrap;line-height:1.35}
+.msg .d{font-size:11px;color:var(--muted);text-align:right;margin-top:2px}
+.note{align-self:center;color:var(--muted);font-size:13px;text-align:center;padding:16px}
+form{display:flex;gap:8px;padding:8px 10px;background:var(--panel);border-top:1px solid var(--border)}
+form input{flex:1;min-width:0;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:22px;padding:11px 16px;font-size:16px;outline:none}
+form button{border:0;background:var(--accent);color:#fff;border-radius:22px;padding:0 20px;font-size:15px;font-weight:600;cursor:pointer}
+form button:disabled{opacity:.5}
+#nameBox{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
+#nameBox .card{background:var(--panel);color:var(--text);border-radius:14px;padding:22px;width:100%;max-width:340px}
+#nameBox h2{margin:0 0 6px;font-size:18px}
+#nameBox p{margin:0 0 14px;color:var(--muted);font-size:14px}
+#nameBox input{width:100%;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:10px;padding:11px 12px;font-size:16px;margin-bottom:12px}
+#nameBox button{width:100%;border:0;background:var(--accent);color:#fff;border-radius:10px;padding:11px;font-size:16px;font-weight:600;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>💬 Sohbet</h1>
+    <button id="changeName" type="button">İsim</button>
+  </header>
+  <div id="list"><div class="note" id="status">Yükleniyor…</div></div>
+  <form id="f" autocomplete="off">
+    <input id="msg" maxlength="500" placeholder="Mesaj yaz…" enterkeyhint="send">
+    <button id="send" type="submit">Gönder</button>
+  </form>
+</div>
+
+<div id="nameBox">
+  <div class="card">
+    <h2>Adın ne?</h2>
+    <p>Mesajlarında bu isim görünecek.</p>
+    <input id="nameIn" maxlength="20" placeholder="Takma ad">
+    <button id="nameOk" type="button">Sohbete katıl</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  var list=document.getElementById('list'),status=document.getElementById('status');
+  var form=document.getElementById('f'),input=document.getElementById('msg'),sendBtn=document.getElementById('send');
+  var nameBox=document.getElementById('nameBox'),nameIn=document.getElementById('nameIn');
+  var db=null, myName='', myId='', messages=[], loadTimer=null;
+
+  try{ myName=localStorage.getItem('chat:name')||''; myId=localStorage.getItem('chat:id')||''; }catch(e){}
+  if(!myId){ myId='u'+Math.random().toString(36).slice(2,10); try{localStorage.setItem('chat:id',myId);}catch(e){} }
+
+  function askName(){ nameIn.value=myName; nameBox.style.display='flex'; setTimeout(function(){nameIn.focus();},50); }
+  function saveName(){
+    var v=nameIn.value.trim().slice(0,20);
+    if(!v) return;
+    myName=v; try{localStorage.setItem('chat:name',v);}catch(e){}
+    nameBox.style.display='none'; render(); input.focus();
+  }
+  document.getElementById('nameOk').onclick=saveName;
+  nameIn.addEventListener('keydown',function(e){ if(e.key==='Enter'){e.preventDefault();saveName();} });
+  document.getElementById('changeName').onclick=askName;
+  if(!myName) askName();
+
+  function fmt(ts){
+    var d=new Date(ts); if(isNaN(d)) return '';
+    var today=new Date().toDateString()===d.toDateString();
+    var h=d.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'});
+    return today?h:d.toLocaleDateString('tr-TR',{day:'numeric',month:'short'})+' '+h;
+  }
+
+  function render(){
+    var nearBottom=list.scrollHeight-list.scrollTop-list.clientHeight<120;
+    list.textContent='';
+    if(!messages.length){
+      var n=document.createElement('div'); n.className='note';
+      n.textContent='Henüz mesaj yok. İlk mesajı sen yaz!'; list.appendChild(n); return;
+    }
+    messages.forEach(function(m){
+      var box=document.createElement('div'); box.className='msg'+(m.uid===myId?' me':'');
+      var n=document.createElement('div'); n.className='n'; n.textContent=m.name||'Biri';
+      var t=document.createElement('div'); t.className='t'; t.textContent=m.text||'';
+      var d=document.createElement('div'); d.className='d'; d.textContent=fmt(m.ts);
+      if(m.uid!==myId) box.appendChild(n);
+      box.appendChild(t); box.appendChild(d); list.appendChild(box);
+    });
+    if(nearBottom||!render.done){ list.scrollTop=list.scrollHeight; }
+    render.done=true;
+  }
+
+  function showNote(txt){
+    if(messages.length) return;
+    list.textContent=''; var n=document.createElement('div'); n.className='note'; n.textContent=txt; list.appendChild(n);
+  }
+
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    var text=input.value.trim();
+    if(!text) return;
+    if(!myName){ askName(); return; }
+    if(!db){ showNote('Sohbet şu an kullanılamıyor.'); return; }
+    sendBtn.disabled=true;
+    db.collection('messages').add({name:myName,uid:myId,text:text.slice(0,500),ts:Date.now()})
+      .then(function(){ input.value=''; list.scrollTop=list.scrollHeight; })
+      .catch(function(err){
+        var c=err&&err.code;
+        alert_(c==='permission_denied'||c==='not_granted'
+          ? 'Mesaj yazma iznin yok. Sayfanın sahibi seni “Katkıda bulunan” olarak ekleyebilir.'
+          : 'Mesaj gönderilemedi, tekrar dene.');
+      })
+      .then(function(){ sendBtn.disabled=false; input.focus(); });
+  });
+
+  function alert_(txt){
+    var n=document.createElement('div'); n.className='note'; n.textContent=txt;
+    list.appendChild(n); list.scrollTop=list.scrollHeight;
+    setTimeout(function(){ if(n.parentNode) n.parentNode.removeChild(n); },5000);
+  }
+
+  loadTimer=setTimeout(function(){ showNote('Sohbete henüz ulaşılamadı…'); },10000);
+
+  (async function(){
+    try{
+      db=await claude.use('db');
+    }catch(e){ db=null; }
+    if(!db){ clearTimeout(loadTimer); showNote('Sohbet için giriş yapman gerekiyor.'); return; }
+    db.collection('messages').orderBy('ts','desc').limit(200).onSnapshot(function(snap){
+      clearTimeout(loadTimer);
+      var arr=[]; snap.docs.forEach(function(d){ arr.push(d.data()); });
+      arr.sort(function(a,b){ return (a.ts||0)-(b.ts||0); });
+      messages=arr; render();
+    },function(){ clearTimeout(loadTimer); showNote('Mesajlar yüklenemedi.'); });
+  })();
+})();
+</script>
+</body>
+</html>
